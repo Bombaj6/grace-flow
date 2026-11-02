@@ -61,7 +61,7 @@
 
   // 3. Google Analytics 4 (GA4) Integration
   // Measurement ID can be configured here or loaded from localStorage / server config
-  window.GA_MEASUREMENT_ID = window.GA_MEASUREMENT_ID || localStorage.getItem('grace_flow_ga_id') || 'G-MEASUREMENT_ID_PENDING';
+  window.GA_MEASUREMENT_ID = window.GA_MEASUREMENT_ID || localStorage.getItem('grace_flow_ga_id') || 'G-ET6FP1RS4M';
 
   function initGoogleAnalytics(id) {
     if (!id || id === 'G-MEASUREMENT_ID_PENDING' || !id.startsWith('G-')) return;
