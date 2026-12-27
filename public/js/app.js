@@ -344,6 +344,7 @@ async function sendStateUpdate(patch) {
     const nextState = { ...currentState, ...patch };
     updateUIWithState(nextState);
     broadcastEdgeState(nextState);
+    startEdgeTicker();
     return;
   }
 
@@ -354,6 +355,14 @@ async function sendStateUpdate(patch) {
       body: JSON.stringify(patch)
     });
     const data = await res.json();
+    if (data && data.edgeMode) {
+      isEdgeMode = true;
+      const nextState = { ...currentState, ...patch };
+      updateUIWithState(nextState);
+      broadcastEdgeState(nextState);
+      startEdgeTicker();
+      return;
+    }
     if (data.state) {
       updateUIWithState(data.state);
       if (broadcastChannel) {

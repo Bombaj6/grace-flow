@@ -1,5 +1,5 @@
 // Grace Flow Service Worker — Full Offline Caching Engine
-const CACHE_NAME = 'grace-flow-cache-v1';
+const CACHE_NAME = 'grace-flow-cache-v2';
 const CORE_ASSETS = [
   '/',
   '/app',
