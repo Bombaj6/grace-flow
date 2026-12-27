@@ -171,8 +171,57 @@ function formatTime(seconds) {
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-// ================= 4. SERVER-SENT EVENTS (SSE) =================
-function setupSSE() {
+// ================= 4. SERVER-SENT EVENTS (SSE) & EDGE FALLBACK =================
+let isEdgeMode = false;
+let edgeTimerInterval = null;
+
+function broadcastEdgeState(state) {
+  try {
+    localStorage.setItem('grace_flow_live_state', JSON.stringify(state));
+  } catch (e) {}
+  if (broadcastChannel) {
+    broadcastChannel.postMessage({ type: 'TIMER_STATE', payload: state });
+  }
+}
+
+function startEdgeTicker() {
+  if (edgeTimerInterval) return;
+  edgeTimerInterval = setInterval(() => {
+    if (currentState.status === 'running' && currentState.remainingSeconds > 0) {
+      const nextRemaining = currentState.remainingSeconds - 1;
+      const nextStatus = nextRemaining === 0 ? 'ended' : 'running';
+      const nextState = {
+        ...currentState,
+        remainingSeconds: nextRemaining,
+        status: nextStatus
+      };
+      updateUIWithState(nextState);
+      broadcastEdgeState(nextState);
+    }
+  }, 1000);
+}
+
+async function setupSSE() {
+  try {
+    const res = await fetch('/api/state');
+    if (res.ok) {
+      const initial = await res.json();
+      if (initial && initial.edgeMode) {
+        isEdgeMode = true;
+        let saved = null;
+        try {
+          const raw = localStorage.getItem('grace_flow_live_state');
+          if (raw) saved = JSON.parse(raw);
+        } catch (e) {}
+        const state = saved ? { ...initial, ...saved } : initial;
+        updateUIWithState(state);
+        broadcastEdgeState(state);
+        startEdgeTicker();
+        return;
+      }
+    }
+  } catch (e) {}
+
   const eventSource = new EventSource('/api/events');
 
   eventSource.onmessage = (event) => {
@@ -291,6 +340,13 @@ function updateUIWithState(state) {
 }
 
 async function sendStateUpdate(patch) {
+  if (isEdgeMode) {
+    const nextState = { ...currentState, ...patch };
+    updateUIWithState(nextState);
+    broadcastEdgeState(nextState);
+    return;
+  }
+
   try {
     const res = await fetch('/api/state', {
       method: 'POST',
@@ -663,9 +719,21 @@ function renderQuickSnapshot() {
 // ================= 8. PROGRAM & DRAFTS DECK =================
 async function loadSchedule() {
   try {
+    if (isEdgeMode) {
+      const saved = localStorage.getItem('grace_flow_schedule');
+      activeSchedule = saved ? JSON.parse(saved) : [];
+      renderScheduleList();
+      renderQuickSnapshot();
+      return;
+    }
     const res = await fetch('/api/schedule');
     const data = await res.json();
-    activeSchedule = data.activeSchedule || [];
+    if (data && data.edgeMode) {
+      const saved = localStorage.getItem('grace_flow_schedule');
+      activeSchedule = saved ? JSON.parse(saved) : [];
+    } else {
+      activeSchedule = data.activeSchedule || [];
+    }
     renderScheduleList();
     renderQuickSnapshot();
   } catch (err) {
@@ -675,6 +743,11 @@ async function loadSchedule() {
 
 async function saveScheduleToServer() {
   try {
+    if (isEdgeMode) {
+      localStorage.setItem('grace_flow_schedule', JSON.stringify(activeSchedule));
+      renderQuickSnapshot();
+      return;
+    }
     await fetch('/api/schedule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -819,8 +892,20 @@ addItemForm.addEventListener('submit', (e) => {
 // Draft Templates
 async function loadTemplates() {
   try {
+    if (isEdgeMode) {
+      const saved = localStorage.getItem('grace_flow_templates');
+      savedTemplates = saved ? JSON.parse(saved) : [];
+      populateTemplatesDropdown();
+      return;
+    }
     const res = await fetch('/api/templates');
-    savedTemplates = await res.json();
+    const data = await res.json();
+    if (data && !Array.isArray(data) && data.edgeMode) {
+      const saved = localStorage.getItem('grace_flow_templates');
+      savedTemplates = saved ? JSON.parse(saved) : [];
+    } else {
+      savedTemplates = Array.isArray(data) ? data : [];
+    }
     populateTemplatesDropdown();
   } catch (err) {
     console.error('Failed to load templates:', err);
@@ -848,6 +933,18 @@ saveDraftForm.addEventListener('submit', async (e) => {
     name,
     items: JSON.parse(JSON.stringify(activeSchedule))
   };
+
+  if (isEdgeMode) {
+    const existingIdx = savedTemplates.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
+    if (existingIdx >= 0) savedTemplates[existingIdx] = newTemplate;
+    else savedTemplates.push(newTemplate);
+    localStorage.setItem('grace_flow_templates', JSON.stringify(savedTemplates));
+    populateTemplatesDropdown();
+    templateSelect.value = newTemplate.id;
+    draftTemplateName.value = '';
+    alert(`Draft template "${name}" saved!`);
+    return;
+  }
 
   try {
     const res = await fetch('/api/templates', {
@@ -882,6 +979,12 @@ btnDeleteTemplate.addEventListener('click', async () => {
   if (!selectedId) return alert('Please select a template to delete.');
   const tpl = savedTemplates.find(t => t.id === selectedId);
   if (tpl && confirm(`Delete "${tpl.name}"?`)) {
+    if (isEdgeMode) {
+      savedTemplates = savedTemplates.filter(t => t.id !== selectedId);
+      localStorage.setItem('grace_flow_templates', JSON.stringify(savedTemplates));
+      populateTemplatesDropdown();
+      return;
+    }
     try {
       const res = await fetch('/api/templates', {
         method: 'DELETE',

@@ -239,14 +239,34 @@ if (btnToggleFullscreen) {
 
 // Initial state fetch
 async function initStage() {
+  let isEdge = false;
   try {
     const res = await fetch('/api/state');
     const state = await res.json();
+    if (state && state.edgeMode) {
+      isEdge = true;
+      let saved = null;
+      try {
+        const raw = localStorage.getItem('grace_flow_live_state');
+        if (raw) saved = JSON.parse(raw);
+      } catch (e) {}
+      renderStage(saved ? { ...state, ...saved } : state);
+      window.addEventListener('storage', (e) => {
+        if (e.key === 'grace_flow_live_state' && e.newValue) {
+          try {
+            renderStage(JSON.parse(e.newValue));
+          } catch (err) {}
+        }
+      });
+      return;
+    }
     renderStage(state);
   } catch (e) {
     console.error('Failed to fetch initial state:', e);
   }
-  setupStageSSE();
+  if (!isEdge) {
+    setupStageSSE();
+  }
 }
 
 initStage();
